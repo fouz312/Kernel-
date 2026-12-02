@@ -1,0 +1,35 @@
+Emberlight (FOUZ_312) - NOTICE
+======================================
+
+This project's own glue code (workflows, scripts, the future Android app) is
+licensed GPL-3.0-or-later; see LICENSE. Third-party components keep their own
+licenses. Source code for everything that is built is available as described
+below.
+
+Components (status = how the license was confirmed)
+---------------------------------------------------
+Linux kernel 7.3.7
+  License : GPL-2.0 WITH Linux-syscall-note (GPLv2 only)
+  Checked : read from the COPYING file at the top of the kernel source tarball
+  Source  : the "kernel-source" Release of the repository named in
+            config/os.env (KERNEL_REPO / KERNEL_TAG / KERNEL_ASSET). Every
+            kernel build also publishes kernel-config and kernel-source-info.txt.
+
+Bazaar 0.10.2 (app store, https://gitlab.gnome.org/World/bazaar)
+  License : GPL-3.0-or-later
+  Checked : COPYING is the GPLv3 text; 266 source files carry the SPDX tag
+            GPL-3.0-or-later; bge/bge-version-macros.h is LGPL-2.1-or-later;
+            the appstream metadata file is CC0-1.0.
+  Note    : no license statement was found for the Bazaar icon artwork in the
+            files provided, so this project does not reuse that icon.
+
+NOT YET CHECKED (added in later stages; each will be verified from its own
+license text before it is listed as confirmed):
+  QEMU, Fedora aarch64 userspace packages, systemd, Weston, Flatpak,
+  Flathub remote definition, GTK4 / libadwaita / WebKitGTK and the other
+  libraries Bazaar needs, glib and other libraries built with the NDK,
+  Kotlin / Jetpack Compose / AndroidX libraries, any VNC client code.
+
+Trademarks: Linux is a trademark of Linus Torvalds. Bazaar, Flatpak, Flathub,
+GNOME and Fedora names belong to their respective owners; this project is not
+endorsed by them.
