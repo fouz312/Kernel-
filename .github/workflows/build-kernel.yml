@@ -1,0 +1,153 @@
+name: Build kernel
+
+# Stage 1: download the kernel source from your GitHub Release, cross-compile an
+# aarch64 kernel for the QEMU "virt" machine, upload the result.
+# Run it by hand: Actions tab -> "Build kernel" -> Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      config_only:
+        description: "Only make and check the kernel config (takes a few minutes, no compile)"
+        type: boolean
+        default: true
+      publish_release:
+        description: "After a full build, upload the files to the os-build Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-kernel
+  cancel-in-progress: false
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load settings from config/os.env
+        run: |
+          grep -E '^[A-Z0-9_]+=' config/os.env >> "$GITHUB_ENV"
+          echo "Settings loaded:"
+          grep -E '^[A-Z0-9_]+=' config/os.env
+
+      - name: Free up disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc-aarch64-linux-gnu bc bison flex \
+            libssl-dev libelf-dev libncurses-dev dwarves kmod zstd \
+            ccache xz-utils cpio rsync python3
+          aarch64-linux-gnu-gcc --version | head -n1
+
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-kernel-${{ hashFiles('config/os.env', 'kernel/os.fragment') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-kernel-
+
+      - name: Download kernel source from the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work
+          gh release download "$KERNEL_TAG" \
+            --repo "$KERNEL_REPO" \
+            --pattern "$KERNEL_ASSET" \
+            --dir work
+          ls -lh work
+
+      - name: Verify the download (SHA-256)
+        run: |
+          actual="$(sha256sum "work/$KERNEL_ASSET" | cut -d' ' -f1)"
+          echo "sha256 of download: $actual"
+          if [ -n "${KERNEL_SHA256:-}" ]; then
+            if [ "$actual" != "$KERNEL_SHA256" ]; then
+              echo "::error::Checksum mismatch. Expected $KERNEL_SHA256"
+              exit 1
+            fi
+            echo "Checksum matches config/os.env"
+          else
+            echo "KERNEL_SHA256 is empty - skipping the comparison"
+          fi
+          echo "$actual" > work/source.sha256
+
+      - name: Extract kernel source
+        run: |
+          tar -xf "work/$KERNEL_ASSET" -C work
+          rm -f "work/$KERNEL_ASSET"
+          KERNEL_SRC="$(find work -mindepth 1 -maxdepth 1 -type d | head -n1)"
+          test -f "$KERNEL_SRC/Makefile"
+          echo "KERNEL_SRC=$KERNEL_SRC" >> "$GITHUB_ENV"
+          echo "Kernel source directory: $KERNEL_SRC"
+          head -n 5 "$KERNEL_SRC/Makefile"
+          df -h /
+
+      - name: Check every config option exists in this kernel
+        run: bash kernel/check-symbols.sh "$KERNEL_SRC" kernel/os.fragment
+
+      - name: Configure and build
+        env:
+          CONFIG_ONLY: ${{ inputs.config_only && '1' || '0' }}
+        run: bash kernel/build-kernel.sh "$KERNEL_SRC" out
+
+      - name: Write source-availability note
+        run: |
+          {
+            echo "Kernel source used for this build (GPL-2.0 WITH Linux-syscall-note):"
+            echo "  https://github.com/$KERNEL_REPO/releases/tag/$KERNEL_TAG"
+            echo "  file:   $KERNEL_ASSET"
+            echo "  sha256: $(cat work/source.sha256)"
+            echo "Config used: kernel-config (this folder). Fragment: kernel/os.fragment in the repo."
+          } > out/dist/kernel-source-info.txt
+          cat out/dist/kernel-source-info.txt
+
+      - name: Job summary
+        run: |
+          {
+            echo "### Kernel build"
+            echo "- Mode: ${{ inputs.config_only && 'config only (no compile)' || 'full build' }}"
+            [ -f out/dist/kernel-release.txt ] && echo "- Kernel release: $(cat out/dist/kernel-release.txt)"
+            echo '```'
+            ls -lh out/dist
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-aarch64
+          path: out/dist/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish to the os-build Release
+        if: ${{ inputs.publish_release && !inputs.config_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$OS_BUILD_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$OS_NAME build files" \
+              --notes "Automatically built kernel/rootfs files for $OS_NAME. Kernel source: https://github.com/$KERNEL_REPO/releases/tag/$KERNEL_TAG"
+          fi
+          gh release upload "$OS_BUILD_TAG" out/dist/* \
+            --repo "$GITHUB_REPOSITORY" --clobber
