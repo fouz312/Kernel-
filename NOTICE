@@ -1,4 +1,4 @@
-Emberlight (FOUZ_312) - NOTICE
+Emberlight (FOUZ_312 ) - NOTICE
 ======================================
 
 This project's own glue code (workflows, scripts, the future Android app) is
@@ -22,11 +22,29 @@ Bazaar 0.10.2 (app store, https://gitlab.gnome.org/World/bazaar)
             the appstream metadata file is CC0-1.0.
   Note    : no license statement was found for the Bazaar icon artwork in the
             files provided, so this project does not reuse that icon.
+  Status  : not built into the OS yet (Stage 3).
+
+Fedora 44 aarch64 packages (root filesystem: systemd, Weston, Flatpak,
+bubblewrap, polkit, glibc, and everything they depend on)
+  License : many different licenses, one per package.
+  Checked : the build writes rootfs-packages.tsv (a Release asset, and
+            /usr/share/<OS_ID>/packages.tsv inside the OS) listing every
+            installed package with its version, its license as recorded in
+            the package's own metadata, and its source package name. These
+            licenses are taken from package metadata; they have NOT been
+            individually confirmed by reading each license text. The license
+            texts themselves are installed under /usr/share/licenses.
+  Source  : the source package names are in rootfs-packages.tsv; the sources
+            are available from Fedora's source repositories (see
+            https://src.fedoraproject.org).
+  Branding: Fedora's trademarked release and logo packages are NOT used; the
+            build uses Fedora's generic-release and generic-logos packages
+            instead, and fails if a fedora-release or fedora-logos package
+            appears.
 
 NOT YET CHECKED (added in later stages; each will be verified from its own
 license text before it is listed as confirmed):
-  QEMU, Fedora aarch64 userspace packages, systemd, Weston, Flatpak,
-  Flathub remote definition, GTK4 / libadwaita / WebKitGTK and the other
+  QEMU, Flathub remote definition, GTK4 / libadwaita / WebKitGTK and the other
   libraries Bazaar needs, glib and other libraries built with the NDK,
   Kotlin / Jetpack Compose / AndroidX libraries, any VNC client code.
 
