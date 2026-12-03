@@ -1,0 +1,149 @@
+name: Build rootfs
+
+# Stage 2: build the OS disk image (Fedora aarch64 + systemd + Weston + Flatpak),
+# boot-test it together with your kernel, and optionally publish it.
+# Needs the kernel files in the "os-build" Release first
+# (run "Build kernel" with config_only UNticked and publish_release TICKED).
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Machine type. Use the arm one (fast, native). Use the x64 one only if arm is unavailable."
+        type: choice
+        options:
+          - ubuntu-24.04-arm
+          - ubuntu-24.04
+        default: ubuntu-24.04-arm
+      run_smoke_test:
+        description: "Boot the finished image in QEMU to prove it starts"
+        type: boolean
+        default: true
+      publish_release:
+        description: "Upload the image pieces to the os-build Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-rootfs
+  cancel-in-progress: false
+
+jobs:
+  rootfs:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load settings from config/os.env
+        run: |
+          grep -E '^[A-Z0-9_]+=' config/os.env >> "$GITHUB_ENV"
+          grep -E '^[A-Z0-9_]+=' config/os.env
+
+      - name: Let an x64 machine run aarch64 programs
+        if: ${{ inputs.runner == 'ubuntu-24.04' }}
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Free up disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            zstd e2fsprogs qemu-system-arm qemu-utils
+          qemu-system-aarch64 --version | head -n1
+
+      - name: Download the kernel files from the os-build Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release '$OS_BUILD_TAG' does not exist yet. Run 'Build kernel' first with config_only UNticked and publish_release TICKED."
+            exit 1
+          fi
+          mkdir -p work/kernel
+          gh release download "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" \
+            --dir work/kernel --clobber \
+            --pattern Image --pattern modules.tar.zst \
+            --pattern kernel-release.txt --pattern SHA256SUMS
+          ls -lh work/kernel
+          for f in Image modules.tar.zst kernel-release.txt SHA256SUMS; do
+            test -f "work/kernel/$f" || { echo "::error::$f is missing from the $OS_BUILD_TAG Release. Re-run Build kernel with publish_release ticked."; exit 1; }
+          done
+          ( cd work/kernel && grep -E ' (Image|modules.tar.zst|kernel-release.txt)$' SHA256SUMS | sha256sum -c - )
+
+      - name: Unpack kernel modules
+        run: |
+          mkdir -p work/kernel/mods
+          zstd -dc work/kernel/modules.tar.zst | tar -x -C work/kernel/mods
+          ls work/kernel/mods/lib/modules
+
+      - name: Build the root filesystem folder (inside Fedora)
+        run: |
+          docker pull --platform linux/arm64 "fedora:$FEDORA_RELEASE"
+          docker run --rm --privileged --platform linux/arm64 \
+            -v "$PWD:/repo:ro" -v "$PWD/work:/work" \
+            "fedora:$FEDORA_RELEASE" \
+            bash /repo/rootfs/build-rootfs.sh /work/rootfs /work/kernel /work/meta
+          df -h /
+
+      - name: Make the disk image
+        run: |
+          sudo bash rootfs/make-image.sh work/rootfs work/out
+          sudo chown "$(id -u):$(id -g)" work/out/rootfs.img
+          sudo rm -rf work/rootfs
+          df -h /
+
+      - name: Smoke test (boot it in QEMU)
+        if: ${{ inputs.run_smoke_test }}
+        run: bash rootfs/smoke-test.sh work/kernel/Image work/out/rootfs.img work/out/smoke-serial.log
+
+      - name: Compress, split, checksum
+        run: bash rootfs/package.sh work/out/rootfs.img work/dist work/meta work/kernel/kernel-release.txt
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### Rootfs build"
+            [ -f work/dist/rootfs-info.txt ] && { echo '```'; cat work/dist/rootfs-info.txt; echo '```'; }
+            [ -f work/out/smoke-serial.log ] && { echo "Boot log (last lines):"; echo '```'; tail -n 25 work/out/smoke-serial.log; echo '```'; }
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload small files and the boot log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-info
+          path: |
+            work/dist/rootfs-info.txt
+            work/dist/rootfs-packages.tsv
+            work/dist/boot-cmdline.txt
+            work/dist/rootfs-SHA256SUMS
+            work/out/smoke-serial.log
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Publish to the os-build Release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+            | grep -E '^(rootfs\.img\.zst\.part|rootfs-)' \
+            | xargs -r -n1 gh release delete-asset "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" --yes || true
+          gh release upload "$OS_BUILD_TAG" work/dist/* \
+            --repo "$GITHUB_REPOSITORY" --clobber
