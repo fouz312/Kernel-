@@ -103,7 +103,7 @@ jobs:
       - name: Make the disk image
         run: |
           sudo bash rootfs/make-image.sh work/rootfs work/out
-          sudo chown "$(id -u):$(id -g)" work/out/rootfs.img
+          sudo chown -R "$(id -u):$(id -g)" work/out work/meta
           sudo rm -rf work/rootfs
           df -h /
 
