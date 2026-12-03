@@ -1,0 +1,59 @@
+# Packages installed into the root filesystem (Fedora, aarch64).
+# One name per line. Lines starting with # are ignored.
+# Stage 3 adds the libraries Bazaar needs.
+
+# --- Branding-neutral release files (Fedora trademark rules: no fedora-release) ---
+generic-release
+generic-logos
+
+# --- Base system ---
+basesystem
+bash
+coreutils
+util-linux
+findutils
+grep
+sed
+tar
+gzip
+less
+nano
+which
+procps-ng
+iproute
+iputils
+kmod
+e2fsprogs
+shadow-utils
+passwd
+sudo
+curl
+ca-certificates
+tzdata
+glibc-langpack-en
+authselect
+pam
+systemd
+systemd-udev
+systemd-pam
+systemd-networkd
+systemd-resolved
+dbus-broker
+dbus-tools
+polkit
+
+# --- Desktop (Wayland) ---
+weston
+xdg-user-dirs
+shared-mime-info
+hicolor-icon-theme
+adwaita-icon-theme
+dejavu-sans-fonts
+dejavu-sans-mono-fonts
+dejavu-serif-fonts
+
+# --- Flatpak ---
+flatpak
+bubblewrap
+xdg-desktop-portal
+xdg-desktop-portal-gtk
