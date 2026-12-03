@@ -46,7 +46,6 @@ dnf install -y \
   --setopt=install_weak_deps=False \
   --setopt=keepcache=0 \
   --setopt=tsflags=nodocs \
-  --setopt=override_install_langs=en_US.UTF-8 \
   --exclude='fedora-release*,fedora-logos*,fedora-release-notes*' \
   "${PKGS[@]}"
 echo "::endgroup::"
