@@ -119,9 +119,19 @@ jobs:
         run: |
           {
             echo "### Rootfs build"
-            [ -f work/dist/rootfs-info.txt ] && { echo '```'; cat work/dist/rootfs-info.txt; echo '```'; }
-            [ -f work/out/smoke-serial.log ] && { echo "Boot log (last lines):"; echo '```'; tail -n 25 work/out/smoke-serial.log; echo '```'; }
+            if [ -f work/dist/rootfs-info.txt ]; then
+              echo '```'
+              cat work/dist/rootfs-info.txt
+              echo '```'
+            fi
+            if [ -f work/out/smoke-serial.log ]; then
+              echo "Boot log (last lines):"
+              echo '```'
+              tail -n 25 work/out/smoke-serial.log
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
 
       - name: Upload small files and the boot log
         if: always()
