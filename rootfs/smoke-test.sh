@@ -22,7 +22,7 @@ qemu-system-aarch64 \
   -kernel "$KIMG" -append "$CMDLINE" \
   -drive "file=$DISK,format=raw,if=none,id=hd0,snapshot=on" \
   -device virtio-blk-pci,drive=hd0 \
-  -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+  -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
   -device virtio-gpu-pci -device virtio-keyboard-pci -device virtio-tablet-pci \
   > "$LOG" 2>&1 &
 QPID=$!
