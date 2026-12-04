@@ -1,0 +1,37 @@
+# The "Curated" tab for @OS_NAME@ (installed as /etc/bazaar/curated.yaml).
+# Bazaar reloads this file automatically when it changes.
+# App ids that are not on Flathub are simply not shown.
+rows:
+  - section:
+      title: "Welcome to @OS_NAME@"
+      subtitle:
+        string: |
+          Apps come from Flathub. This OS runs in an emulator, so lighter apps feel much better than heavy ones.
+      list-type: rich
+      appids:
+        list:
+          - org.gnome.Calculator
+          - org.gnome.TextEditor
+          - org.gnome.Loupe
+          - org.gnome.Characters
+  - section:
+      title: "Everyday tools"
+      overflow-count: 8
+      appids:
+        list:
+          - org.gnome.clocks
+          - org.gnome.Weather
+          - org.gnome.font-viewer
+          - org.gnome.Epiphany
+          - org.videolan.VLC
+  - section:
+      title: "Bigger apps (slow in emulation)"
+      subtitle:
+        string: |
+          These work, but expect to wait.
+      appids:
+        list:
+          - org.mozilla.firefox
+          - org.libreoffice.LibreOffice
+          - org.gimp.GIMP
+          - org.inkscape.Inkscape
