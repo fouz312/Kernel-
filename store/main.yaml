@@ -1,0 +1,6 @@
+# Main Bazaar configuration for @OS_NAME@ (installed as /etc/bazaar/main.yaml).
+# Bazaar was built to read exactly this path (meson option hardcoded_main_config_path).
+curated-config-paths:
+  - /etc/bazaar/curated.yaml
+# Open the store on the Curated tab instead of the Explore tab.
+start-on-curated: true
