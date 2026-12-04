@@ -1,6 +1,7 @@
 # Packages installed into the root filesystem (Fedora, aarch64).
 # One name per line. Lines starting with # are ignored.
-# Stage 3 adds the libraries Bazaar needs.
+# The libraries Bazaar itself links against are added automatically at build time
+# (see rootfs/build-bazaar.sh); the ones below are things it needs but does not link.
 
 # --- Branding-neutral release files (Fedora trademark rules: no fedora-release) ---
 generic-release
@@ -51,6 +52,13 @@ adwaita-icon-theme
 dejavu-sans-fonts
 dejavu-sans-mono-fonts
 dejavu-serif-fonts
+
+# --- Needed by the Bazaar app store at runtime ---
+glycin-loaders
+dconf
+gsettings-desktop-schemas
+desktop-file-utils
+webkitgtk6.0
 
 # --- Flatpak ---
 flatpak
