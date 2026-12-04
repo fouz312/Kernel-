@@ -1,5 +1,5 @@
-Emberlight (FOUZ_312 ) - NOTICE
-======================================
+Amberlight - NOTICE
+=====================
 
 This project's own glue code (workflows, scripts, the future Android app) is
 licensed GPL-3.0-or-later; see LICENSE. Third-party components keep their own
@@ -22,7 +22,16 @@ Bazaar 0.10.2 (app store, https://gitlab.gnome.org/World/bazaar)
             the appstream metadata file is CC0-1.0.
   Note    : no license statement was found for the Bazaar icon artwork in the
             files provided, so this project does not reuse that icon.
-  Status  : not built into the OS yet (Stage 3).
+  Built   : compiled from source during the rootfs build (rootfs/build-bazaar.sh)
+            and installed into the OS. Its license text is installed at
+            /usr/share/licenses/bazaar/COPYING.
+  Source  : the exact source that was compiled is the Release asset named in
+            config/os.env (BAZAAR_REPO / BAZAAR_TAG / BAZAAR_ASSET), with its
+            SHA-256 in BAZAAR_SHA256. The build files are in this repository.
+  Changes : none to Bazaar's source code. The only customization is its
+            documented configuration: store/main.yaml and store/curated.yaml
+            (installed under /etc/bazaar). The name "Bazaar" and its own
+            about dialog and attributions are kept as they are.
 
 Fedora 44 aarch64 packages (root filesystem: systemd, Weston, Flatpak,
 bubblewrap, polkit, glibc, and everything they depend on)
