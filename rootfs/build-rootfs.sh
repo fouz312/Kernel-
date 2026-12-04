@@ -28,7 +28,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "::group::1/6 prepare folder, repo files, mounts"
+echo "::group::1/7 prepare folder, repo files, mounts"
 mkdir -p "$ROOT/etc" "$ROOT/etc/pki" "$ROOT/proc" "$ROOT/sys" "$ROOT/dev"
 cp -a /etc/yum.repos.d "$ROOT/etc/"
 cp -a /etc/pki/rpm-gpg "$ROOT/etc/pki/"
@@ -37,8 +37,16 @@ mount --bind /sys "$ROOT/sys"
 mount --bind /dev "$ROOT/dev"
 echo "::endgroup::"
 
-echo "::group::2/6 install packages from Fedora $FEDORA_RELEASE"
-mapfile -t PKGS < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$HERE/packages.txt" | grep -v '^$')
+WORKDIR="$(dirname "$ROOT")"
+BSRC="$WORKDIR/bazaar-src"
+BDEST="$WORKDIR/bazaar-dest"
+
+echo "::group::2/7 build the Bazaar app store from source"
+bash "$HERE/build-bazaar.sh" "$BSRC" "$BDEST" "$META"
+echo "::endgroup::"
+
+echo "::group::3/7 install packages from Fedora $FEDORA_RELEASE"
+mapfile -t PKGS < <( { sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$HERE/packages.txt"; cat "$META/bazaar-runtime-packages.txt"; } | grep -v '^$' | sort -u )
 echo "Installing ${#PKGS[@]} packages"
 dnf install -y \
   --installroot="$ROOT" \
@@ -50,7 +58,7 @@ dnf install -y \
   "${PKGS[@]}"
 echo "::endgroup::"
 
-echo "::group::3/6 trademark check (no Fedora release/logo packages allowed)"
+echo "::group::4/7 trademark check (no Fedora release/logo packages allowed)"
 if rpm --root "$ROOT" -qa | grep -E '^fedora-(release|logos)'; then
   echo "::error::A Fedora release/logo package got installed. Remove whatever pulled it in."
   exit 1
@@ -58,7 +66,7 @@ fi
 echo "OK: none installed"
 echo "::endgroup::"
 
-echo "::group::4/6 kernel modules"
+echo "::group::5/7 kernel modules and Bazaar files"
 shopt -s nullglob
 mods=("$KDIR"/mods/lib/modules/*)
 if [ "${#mods[@]}" -eq 0 ]; then
@@ -68,13 +76,15 @@ fi
 mkdir -p "$ROOT/usr/lib/modules"
 cp -a "${mods[@]}" "$ROOT/usr/lib/modules/"
 ls "$ROOT/usr/lib/modules"
+cp -a "$BDEST/." "$ROOT/"
+rm -rf "$BDEST" "$BSRC"
 echo "::endgroup::"
 
-echo "::group::5/6 configure (branding, user, desktop session, services)"
+echo "::group::6/7 configure (branding, user, desktop session, services)"
 bash "$HERE/configure-rootfs.sh" "$ROOT"
 echo "::endgroup::"
 
-echo "::group::6/6 package list with licenses, cleanup"
+echo "::group::7/7 package list with licenses, cleanup"
 rpm --root "$ROOT" -qa \
   --qf '%{NAME}\t%{EPOCH}:%{VERSION}-%{RELEASE}.%{ARCH}\t%{LICENSE}\t%{SOURCERPM}\n' \
   | sort > "$META/packages.tsv"
@@ -93,4 +103,4 @@ if mount | grep -q " $ROOT/"; then
   exit 1
 fi
 du -sh "$ROOT"
-echo "Root filesystem folder is ready."
+echo "Root filesystem folder is ready." 
