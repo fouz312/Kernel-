@@ -1,9 +1,11 @@
 name: Build rootfs
 
-# Stage 2: build the OS disk image (Fedora aarch64 + systemd + Weston + Flatpak),
-# boot-test it together with your kernel, and optionally publish it.
+# Stage 2/3: build the OS disk image (Fedora aarch64 + systemd + Weston + Flatpak
+# + the Bazaar app store), boot-test it together with your kernel, and optionally
+# publish it.
 # Needs the kernel files in the "os-build" Release first
-# (run "Build kernel" with config_only UNticked and publish_release TICKED).
+# (run "Build kernel" with config_only UNticked and publish_release TICKED)
+# and bazaar-main.zip attached to the Release named in config/os.env.
 
 on:
   workflow_dispatch:
@@ -91,6 +93,30 @@ jobs:
           zstd -dc work/kernel/modules.tar.zst | tar -x -C work/kernel/mods
           ls work/kernel/mods/lib/modules
 
+      - name: Download the Bazaar source from the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/bazaar-dl
+          if ! gh release download "$BAZAAR_TAG" --repo "$BAZAAR_REPO" \
+               --pattern "$BAZAAR_ASSET" --dir work/bazaar-dl; then
+            echo "::error::Could not download $BAZAAR_ASSET from the '$BAZAAR_TAG' Release of $BAZAAR_REPO. Attach bazaar-main.zip to that Release first."
+            exit 1
+          fi
+          actual="$(sha256sum "work/bazaar-dl/$BAZAAR_ASSET" | cut -d' ' -f1)"
+          echo "sha256 of download: $actual"
+          if [ -n "${BAZAAR_SHA256:-}" ] && [ "$actual" != "$BAZAAR_SHA256" ]; then
+            echo "::error::Checksum mismatch for $BAZAAR_ASSET. Expected $BAZAAR_SHA256"
+            exit 1
+          fi
+          mkdir -p work/bazaar-unzip
+          unzip -q "work/bazaar-dl/$BAZAAR_ASSET" -d work/bazaar-unzip
+          meson_file="$(find work/bazaar-unzip -maxdepth 2 -name meson.build | head -n 1)"
+          test -n "$meson_file"
+          mv "$(dirname "$meson_file")" work/bazaar-src
+          rm -rf work/bazaar-dl work/bazaar-unzip
+          head -n 3 work/bazaar-src/meson.build
+
       - name: Build the root filesystem folder (inside Fedora)
         run: |
           docker pull --platform linux/arm64 "fedora:$FEDORA_RELEASE"
@@ -104,7 +130,7 @@ jobs:
         run: |
           sudo bash rootfs/make-image.sh work/rootfs work/out
           sudo chown -R "$(id -u):$(id -g)" work/out work/meta
-          sudo rm -rf work/rootfs
+          sudo rm -rf work/rootfs work/bazaar-dest work/bazaar-src
           df -h /
 
       - name: Smoke test (boot it in QEMU)
@@ -144,6 +170,8 @@ jobs:
             work/dist/boot-cmdline.txt
             work/dist/rootfs-SHA256SUMS
             work/out/smoke-serial.log
+            work/out/screenshot-desktop.png
+            work/out/screenshot-store.png
           retention-days: 14
           if-no-files-found: warn
 
