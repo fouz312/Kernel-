@@ -10,15 +10,22 @@ REPO="$(dirname "$HERE")"
 source "$REPO/config/os.env"
 ROOT="$(cd "$1" && pwd)"
 
-# put <path-inside-rootfs> [mode]  -- reads the file text from stdin and fills
-# in @OS_NAME@ @OS_ID@ @OS_USER@ @OS_VERSION@
-put() {
-  local dest="$ROOT/$1" mode="${2:-0644}"
-  mkdir -p "$(dirname "$dest")"
+# subst  -- fills in @OS_NAME@ @OS_ID@ @OS_USER@ @OS_VERSION@ (reads stdin, writes stdout)
+subst() {
   sed -e "s|@OS_NAME@|$OS_NAME|g" \
       -e "s|@OS_ID@|$OS_ID|g" \
       -e "s|@OS_USER@|$OS_USER|g" \
-      -e "s|@OS_VERSION@|$OS_VERSION|g" > "$dest"
+      -e "s|@OS_VERSION@|$OS_VERSION|g"
+}
+
+# put <path-inside-rootfs> [mode]  -- reads the file text from stdin.
+# The placeholders are filled in both in the text and in the path.
+put() {
+  local rel dest mode="${2:-0644}"
+  rel="$(printf '%s' "$1" | subst)"
+  dest="$ROOT/$rel"
+  mkdir -p "$(dirname "$dest")"
+  subst > "$dest"
   chmod "$mode" "$dest"
 }
 
@@ -144,6 +151,10 @@ background-color=0xff1f2a36
 keymap_layout=us
 
 [launcher]
+icon=/usr/share/@OS_ID@/store.png
+path=/usr/bin/bazaar-daemon
+
+[launcher]
 icon=/usr/share/weston/terminal.png
 path=/usr/bin/weston-terminal
 X
@@ -169,6 +180,8 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=GSK_RENDERER=cairo
+Environment=WEBKIT_DISABLE_COMPOSITING_MODE=1
+Environment=WEBKIT_DISABLE_DMABUF_RENDERER=1
 Environment=XDG_DATA_DIRS=/usr/local/share:/usr/share:/var/lib/flatpak/exports/share:/home/@OS_USER@/.local/share/flatpak/exports/share
 ExecStart=/usr/bin/weston
 Restart=on-failure
@@ -176,6 +189,52 @@ RestartSec=5
 
 [Install]
 WantedBy=graphical.target
+X
+
+echo "-- app store configuration and icon"
+put etc/bazaar/main.yaml < "$REPO/store/main.yaml"
+put etc/bazaar/curated.yaml < "$REPO/store/curated.yaml"
+python3 "$HERE/make-icon.py" "$ROOT/usr/share/$OS_ID/store.png" 64
+
+echo "-- helper scripts (kept as real files so systemd never has to parse shell quoting)"
+put usr/libexec/@OS_ID@/resize-root 0755 <<'X'
+#!/bin/sh
+exec resize2fs "$(findmnt -n -o SOURCE /)"
+X
+
+put usr/libexec/@OS_ID@/boot-check 0755 <<'X'
+#!/bin/sh
+# Prints facts to the serial console so the automatic boot test can read them.
+sleep 40
+if systemctl is-active --quiet weston.service; then
+  echo WESTON_STATE=active
+else
+  echo WESTON_STATE=not-active
+  journalctl -u weston.service -n 40 --no-pager
+fi
+flatpak --version
+if [ -x /usr/bin/bazaar-daemon ]; then
+  echo "BAZAAR_LIBS_MISSING=$(ldd /usr/bin/bazaar-daemon 2>&1 | grep -c 'not found')"
+else
+  echo "BAZAAR_LIBS_MISSING=binary-missing"
+fi
+echo OS_BOOT_OK
+X
+
+put usr/libexec/@OS_ID@/ci-store 0755 <<'X'
+#!/bin/sh
+# Only used by the automatic boot test: opens the store so a screenshot can be taken.
+U=$(id -u @OS_USER@)
+i=0
+while [ ! -S "/run/user/$U/wayland-1" ] && [ "$i" -lt 90 ]; do
+  sleep 2
+  i=$((i + 1))
+done
+exec setpriv --reuid=@OS_USER@ --regid=@OS_USER@ --init-groups \
+  env XDG_RUNTIME_DIR="/run/user/$U" WAYLAND_DISPLAY=wayland-1 \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$U/bus" \
+  GSK_RENDERER=cairo WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+  /usr/bin/bazaar-daemon
 X
 
 echo "-- first-boot helpers"
@@ -186,7 +245,7 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'resize2fs "$(findmnt -n -o SOURCE /)"'
+ExecStart=/usr/libexec/@OS_ID@/resize-root
 
 [Install]
 WantedBy=multi-user.target
@@ -220,7 +279,23 @@ Type=oneshot
 RemainAfterExit=yes
 StandardOutput=journal+console
 StandardError=journal+console
-ExecStart=/bin/sh -c 'sleep 40; if systemctl is-active --quiet weston.service; then echo WESTON_STATE=active; else echo WESTON_STATE=not-active; journalctl -u weston.service -n 40 --no-pager; fi; flatpak --version; echo OS_BOOT_OK'
+ExecStart=/usr/libexec/@OS_ID@/boot-check
+
+[Install]
+WantedBy=graphical.target
+X
+
+put usr/lib/systemd/system/os-ci-store.service <<'X'
+[Unit]
+Description=Open the store for the automatic boot test (only runs with os.ci=1)
+ConditionKernelCommandLine=os.ci=1
+After=weston.service
+
+[Service]
+Type=simple
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=/usr/libexec/@OS_ID@/ci-store
 
 [Install]
 WantedBy=graphical.target
@@ -236,11 +311,30 @@ echo "-- turn services on"
 ln -sf /dev/null "$ROOT/etc/systemd/system/systemd-firstboot.service"
 chroot "$ROOT" systemctl enable \
   systemd-networkd systemd-resolved dbus-broker \
-  os-resize-root os-flathub-remote os-boot-ok weston
+  os-resize-root os-flathub-remote os-boot-ok os-ci-store weston
 chroot "$ROOT" systemctl set-default graphical.target
 
-echo "-- final check: no unfilled @OS_...@ placeholders left"
-if grep -rIl '@OS_[A-Z]*@' "$ROOT/etc" "$ROOT/usr/lib/systemd/system" "$ROOT/usr/lib/os-release" "$ROOT/var/lib/flatpak" 2>/dev/null; then
+echo "-- app store caches (only if Bazaar was installed)"
+if [ -x "$ROOT/usr/bin/bazaar-daemon" ]; then
+  chroot "$ROOT" glib-compile-schemas /usr/share/glib-2.0/schemas
+  if ! grep -q "io.github.kolunmi.Bazaar" "$ROOT/usr/share/glib-2.0/schemas/gschemas.compiled"; then
+    echo "ERROR: the Bazaar settings schema is missing from the compiled schemas" >&2
+    exit 1
+  fi
+  chroot "$ROOT" update-desktop-database /usr/share/applications \
+    || echo "WARNING: update-desktop-database failed"
+  test -s "$ROOT/etc/bazaar/main.yaml" && test -s "$ROOT/etc/bazaar/curated.yaml"
+fi
+
+echo "-- final check: helper scripts exist and no unfilled @OS_...@ placeholders are left"
+for f in resize-root boot-check ci-store; do
+  test -x "$ROOT/usr/libexec/$OS_ID/$f" || { echo "ERROR: missing helper script $f" >&2; exit 1; }
+done
+if find "$ROOT/etc" "$ROOT/usr" -name '*@OS_*' 2>/dev/null | grep .; then
+  echo "ERROR: file or folder names with an unfilled placeholder (listed above)" >&2
+  exit 1
+fi
+if grep -rIl '@OS_[A-Z]*@' "$ROOT/etc" "$ROOT/usr/lib/systemd/system" "$ROOT/usr/lib/os-release" "$ROOT/var/lib/flatpak" "$ROOT/usr/libexec/$OS_ID" 2>/dev/null; then
   echo "ERROR: placeholders left in the files listed above" >&2
   exit 1
 fi
