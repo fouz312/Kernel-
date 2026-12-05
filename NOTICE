@@ -33,7 +33,8 @@ Bazaar 0.10.2 (app store, https://gitlab.gnome.org/World/bazaar)
             (installed under /etc/bazaar). The name "Bazaar" and its own
             about dialog and attributions are kept as they are.
 
-Fedora 44 aarch64 packages (root filesystem: systemd, Weston, Flatpak,
+Fedora aarch64 packages, release set by FEDORA_RELEASE in config/os.env
+(root filesystem: systemd, Weston, Flatpak,
 bubblewrap, polkit, glibc, and everything they depend on)
   License : many different licenses, one per package.
   Checked : the build writes rootfs-packages.tsv (a Release asset, and
