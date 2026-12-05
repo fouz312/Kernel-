@@ -50,6 +50,7 @@ mapfile -t PKGS < <( { sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$HERE/packages.t
 echo "Installing ${#PKGS[@]} packages"
 dnf install -y \
   --installroot="$ROOT" \
+  --use-host-config \
   --releasever="$FEDORA_RELEASE" \
   --setopt=install_weak_deps=False \
   --setopt=keepcache=0 \
