@@ -25,6 +25,12 @@ concurrency:
   group: build-qemu
   cancel-in-progress: false
 
+# Make every step stop at the first error, even when its output goes through "tee".
+# (GitHub's default shell does not do that, which hid a failure before.)
+defaults:
+  run:
+    shell: bash
+
 jobs:
   qemu:
     runs-on: ubuntu-24.04
