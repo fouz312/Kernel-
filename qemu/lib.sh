@@ -32,10 +32,13 @@ lock_field() {
 
 # extract_tarball <tarball> <destination-folder>  -> prints the top folder it created
 extract_tarball() {
-  local tarball="$1" dest="$2" top
+  local tarball="$1" dest="$2" tmp top
   mkdir -p "$dest"
-  top="$(tar -tf "$tarball" | head -n 1 | cut -d/ -f1)"
+  tmp="$(mktemp -d "$dest/.extract.XXXXXX")"
+  tar -xf "$tarball" -C "$tmp"
+  top="$(ls -1 "$tmp" | head -n 1)"
   rm -rf "${dest:?}/$top"
-  tar -xf "$tarball" -C "$dest"
+  mv "$tmp/$top" "$dest/$top"
+  rmdir "$tmp"
   echo "$dest/$top"
 }
