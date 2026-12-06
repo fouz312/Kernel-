@@ -42,3 +42,23 @@ extract_tarball() {
   rmdir "$tmp"
   echo "$dest/$top"
 }
+
+# keep_known_options <source-dir> <-Dname=value>...
+# Prints (one per line) only the meson options that this source really has, so an
+# option that a newer or older version dropped cannot break the configure step.
+keep_known_options() {
+  local srcdir="$1" f file="" opt name
+  shift
+  for f in meson.options meson_options.txt; do
+    if [ -f "$srcdir/$f" ]; then file="$srcdir/$f"; break; fi
+  done
+  for opt in "$@"; do
+    name="${opt#-D}"
+    name="${name%%=*}"
+    if [ -z "$file" ] || grep -Eq "option\(\s*['\"]${name}['\"]" "$file"; then
+      echo "$opt"
+    else
+      echo "NOTE: $(basename "$srcdir") has no option '$name' - leaving it out" >&2
+    fi
+  done
+}
