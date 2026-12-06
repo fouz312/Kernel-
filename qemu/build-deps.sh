@@ -70,10 +70,12 @@ build_glib() {
   log "building glib"
   local dir; dir="$(extract_tarball "$(tarball glib)" "$SRC")"
   rm -rf "$BLD/glib"
-  meson setup "$BLD/glib" "$dir" "${MESON_COMMON[@]}" \
+  local opts
+  mapfile -t opts < <(keep_known_options "$dir" \
     -Dtests=false -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false \
     -Dman-pages=disabled -Dintrospection=disabled -Dsysprof=disabled -Dlibelf=disabled \
-    -Dglib_debug=disabled -Dfam=false -Dgtk_doc=false
+    -Dglib_debug=disabled -Dgtk_doc=false -Ddocumentation=false)
+  meson setup "$BLD/glib" "$dir" "${MESON_COMMON[@]}" "${opts[@]}"
   meson compile -C "$BLD/glib" -j "$JOBS"
   meson install -C "$BLD/glib"
   touch "$(stamp glib)"
@@ -84,8 +86,10 @@ build_pixman() {
   log "building pixman"
   local dir; dir="$(extract_tarball "$(tarball pixman)" "$SRC")"
   rm -rf "$BLD/pixman"
-  meson setup "$BLD/pixman" "$dir" "${MESON_COMMON[@]}" \
-    -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled
+  local opts
+  mapfile -t opts < <(keep_known_options "$dir" \
+    -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled)
+  meson setup "$BLD/pixman" "$dir" "${MESON_COMMON[@]}" "${opts[@]}"
   meson compile -C "$BLD/pixman" -j "$JOBS"
   meson install -C "$BLD/pixman"
   touch "$(stamp pixman)"
