@@ -1,0 +1,166 @@
+name: Build QEMU for Android
+
+# Stage 4: compile QEMU (aarch64 emulator + qemu-img) with the Android NDK.
+# The result is two files the Android app will carry:
+#   libqemu-system-aarch64.so  and  libqemu-img.so
+# First run: leave "deps_only" ticked. It builds only the libraries (quicker),
+# so any problem shows up early. Then run again with it unticked.
+
+on:
+  workflow_dispatch:
+    inputs:
+      deps_only:
+        description: "Only build the libraries, not QEMU itself (quick first check)"
+        type: boolean
+        default: true
+      publish_release:
+        description: "After a full build, upload the files to the os-build Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-qemu
+  cancel-in-progress: false
+
+jobs:
+  qemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load settings from config/os.env
+        run: |
+          grep -E '^[A-Z0-9_]+=' config/os.env >> "$GITHUB_ENV"
+          grep -E '^(QEMU|NDK|ANDROID)' config/os.env
+          mkdir -p work/qemu/logs work/qemu/downloads
+          echo "WORKDIR=$PWD/work/qemu" >> "$GITHUB_ENV"
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config python3 python3-venv python3-pip \
+            flex bison libglib2.0-dev make gcc g++ xz-utils bzip2 curl meson
+          meson --version
+
+      - name: Find the Android NDK (install it if it is missing)
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          NDK="$SDK/ndk/$NDK_VERSION"
+          if [ ! -d "$NDK" ]; then
+            SDKM="$(command -v sdkmanager || echo "$SDK/cmdline-tools/latest/bin/sdkmanager")"
+            yes | "$SDKM" --sdk_root="$SDK" --licenses >/dev/null || true
+            "$SDKM" --sdk_root="$SDK" --install "ndk;$NDK_VERSION"
+          fi
+          test -d "$NDK"
+          echo "NDK_DIR=$NDK" >> "$GITHUB_ENV"
+          grep -E 'Pkg\.(Desc|Revision)' "$NDK/source.properties"
+
+      - name: Restore the built libraries (cache)
+        id: libcache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/qemu/prefix
+          key: qemu-deps-${{ env.NDK_VERSION }}-${{ env.ANDROID_API }}-${{ hashFiles('qemu/deps.lock', 'qemu/build-deps.sh', 'qemu/ndk-env.sh', 'qemu/lib.sh') }}-${{ github.run_id }}
+          restore-keys: |
+            qemu-deps-${{ env.NDK_VERSION }}-${{ env.ANDROID_API }}-${{ hashFiles('qemu/deps.lock', 'qemu/build-deps.sh', 'qemu/ndk-env.sh', 'qemu/lib.sh') }}-
+
+      - name: Download the sources and check their checksums
+        run: bash qemu/fetch-sources.sh work/qemu/downloads 2>&1 | tee work/qemu/logs/fetch.log
+
+      - name: Build the libraries (zlib, libffi, pcre2, glib, pixman, libslirp)
+        run: bash qemu/build-deps.sh work/qemu/downloads work/qemu 2>&1 | tee work/qemu/logs/deps.log
+
+      - name: Save the built libraries (cache)
+        if: ${{ always() }}
+        uses: actions/cache/save@v4
+        with:
+          path: work/qemu/prefix
+          key: qemu-deps-${{ env.NDK_VERSION }}-${{ env.ANDROID_API }}-${{ hashFiles('qemu/deps.lock', 'qemu/build-deps.sh', 'qemu/ndk-env.sh', 'qemu/lib.sh') }}-${{ github.run_id }}
+
+      - name: Build QEMU
+        if: ${{ !inputs.deps_only }}
+        run: bash qemu/build-qemu.sh work/qemu/downloads work/qemu 2>&1 | tee work/qemu/logs/qemu.log
+
+      - name: Check the two programs are real Android programs
+        if: ${{ !inputs.deps_only }}
+        run: bash qemu/verify-binaries.sh work/qemu/dist
+
+      - name: Collect license texts and source files
+        if: ${{ !inputs.deps_only }}
+        run: |
+          bash qemu/collect-licenses.sh work/qemu/downloads work/qemu/dist
+          tar -C work/qemu/downloads -cf work/qemu/dist/qemu-sources.tar \
+            $(cd work/qemu/downloads && ls *.tar.*)
+          {
+            echo "QEMU_VERSION=$QEMU_VERSION"
+            echo "NDK_VERSION=$NDK_VERSION"
+            echo "ANDROID_API=$ANDROID_API"
+            echo "BUILT_ON=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "SOURCE_URLS (the exact files are also in qemu-sources.tar):"
+            cat work/qemu/downloads/deps-new.lock
+            echo "NEEDED libraries:"
+            for f in work/qemu/dist/libqemu-*.so; do
+              echo "  $(basename "$f"): $(readelf -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | tr '\n' ' ')"
+            done
+          } > work/qemu/dist/qemu-build-info.txt
+          ( cd work/qemu/dist && sha256sum libqemu-system-aarch64.so libqemu-img.so \
+              qemu-licenses.tar.gz qemu-sources.tar qemu-build-info.txt > qemu-SHA256SUMS )
+          ls -lh work/qemu/dist
+
+      - name: Job summary
+        if: ${{ always() }}
+        run: |
+          {
+            echo "### QEMU for Android"
+            echo "- Mode: ${{ inputs.deps_only && 'libraries only' || 'full build' }}"
+            if [ -f work/qemu/downloads/deps-new.lock ]; then
+              echo "Checksums seen (pin them in config/os.env and qemu/deps.lock):"
+              echo '```'
+              awk '{print $1, $2, $4}' work/qemu/downloads/deps-new.lock
+              echo '```'
+            fi
+            if [ -d work/qemu/dist ]; then
+              echo '```'
+              ls -lh work/qemu/dist
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Upload the result and the logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-android
+          path: |
+            work/qemu/dist/libqemu-system-aarch64.so
+            work/qemu/dist/libqemu-img.so
+            work/qemu/dist/qemu-build-info.txt
+            work/qemu/dist/qemu-SHA256SUMS
+            work/qemu/downloads/deps-new.lock
+            work/qemu/logs/*.log
+            work/qemu/build-qemu/config.log
+            work/qemu/build/*/meson-logs/meson-log.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Publish to the os-build Release
+        if: ${{ inputs.publish_release && !inputs.deps_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$OS_NAME build files" --notes "Automatically built files for $OS_NAME."
+          gh release upload "$OS_BUILD_TAG" \
+            work/qemu/dist/libqemu-system-aarch64.so work/qemu/dist/libqemu-img.so \
+            work/qemu/dist/qemu-build-info.txt work/qemu/dist/qemu-licenses.tar.gz \
+            work/qemu/dist/qemu-sources.tar work/qemu/dist/qemu-SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --clobber
