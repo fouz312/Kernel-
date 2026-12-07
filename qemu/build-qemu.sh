@@ -56,6 +56,9 @@ if ! "$QSRC/configure" \
     --disable-gtk --disable-sdl --disable-curses --disable-opengl \
     --disable-capstone --disable-werror --disable-debug-info \
     --disable-linux-aio --disable-linux-io-uring \
+    --disable-vhost-user --disable-vhost-user-blk-server --disable-vhost-kernel \
+    --disable-vhost-net --disable-vhost-crypto --disable-vhost-vdpa \
+    --disable-vduse-blk-export \
     --extra-cflags="-O2 -fPIC" \
     --extra-ldflags="-Wl,-z,max-page-size=16384"; then
   echo "::error::QEMU configure failed."
@@ -68,8 +71,21 @@ fi
 echo "::endgroup::"
 
 echo "::group::compile QEMU (the long step)"
-ninja -C "$BUILD" qemu-system-aarch64 qemu-img
+mkdir -p "$WORK/logs"
+NINJA_LOG="$WORK/logs/ninja.log"
+set +e
+# -k 0 = keep going after a failure, so one run shows every problem, not just the first
+ninja -k 0 -C "$BUILD" qemu-system-aarch64 qemu-img 2>&1 | tee "$NINJA_LOG"
+status="${PIPESTATUS[0]}"
+set -e
 echo "::endgroup::"
+if [ "$status" -ne 0 ]; then
+  echo "::error::QEMU compile failed. Every command that failed, with its error lines:"
+  grep -n -E "^FAILED:|error:|undefined (symbol|reference)" "$NINJA_LOG" | head -n 80 || true
+  echo "---- last 25 lines of the build:"
+  tail -n 25 "$NINJA_LOG"
+  exit 1
+fi
 
 echo "::group::collect"
 cp "$BUILD/qemu-system-aarch64" "$DIST/libqemu-system-aarch64.so"
