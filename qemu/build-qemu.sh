@@ -44,6 +44,38 @@ done
 ls -l "$PREFIX/lib"/lib{rt,util,pthread}.a
 echo "::endgroup::"
 
+echo "::group::Android compatibility file (shm_open and shm_unlink)"
+# Android has no POSIX shared-memory calls. QEMU contains code that mentions them,
+# so we declare them and provide versions that simply report "not supported".
+# (Nothing we use calls them.)
+cat > "$STUBDIR/android-compat.h" <<'HDR'
+#ifndef ANDROID_COMPAT_H
+#define ANDROID_COMPAT_H
+#include <sys/types.h>
+int shm_open(const char *name, int oflag, mode_t mode);
+int shm_unlink(const char *name);
+#endif
+HDR
+cat > "$STUBDIR/android-compat.c" <<'SRC'
+#include <errno.h>
+#include <sys/types.h>
+int shm_open(const char *name, int oflag, mode_t mode)
+{
+    (void)name; (void)oflag; (void)mode;
+    errno = ENOSYS;
+    return -1;
+}
+int shm_unlink(const char *name)
+{
+    (void)name;
+    errno = ENOSYS;
+    return -1;
+}
+SRC
+"$CC" -c -fPIC -O2 -o "$STUBDIR/android-compat.o" "$STUBDIR/android-compat.c"
+ls -l "$STUBDIR"/android-compat.*
+echo "::endgroup::"
+
 echo "::group::configure QEMU $QEMU_VERSION"
 cd "$BUILD"
 if ! "$QSRC/configure" \
@@ -58,9 +90,9 @@ if ! "$QSRC/configure" \
     --disable-linux-aio --disable-linux-io-uring \
     --disable-vhost-user --disable-vhost-user-blk-server --disable-vhost-kernel \
     --disable-vhost-net --disable-vhost-crypto --disable-vhost-vdpa \
-    --disable-vduse-blk-export \
-    --extra-cflags="-O2 -fPIC" \
-    --extra-ldflags="-Wl,-z,max-page-size=16384"; then
+    --disable-vduse-blk-export --disable-virtfs \
+    --extra-cflags="-O2 -fPIC -include $STUBDIR/android-compat.h" \
+    --extra-ldflags="-Wl,-z,max-page-size=16384 $STUBDIR/android-compat.o"; then
   echo "::error::QEMU configure failed."
   echo "---- lines that say ERROR in config.log:"
   grep -n "ERROR" "$BUILD/config.log" 2>/dev/null | tail -n 30 || true
