@@ -30,6 +30,20 @@ mkdir -p "$BUILD"
 
 QSRC="$(extract_tarball "$DL/qemu-${QEMU_VERSION}.tar.xz" "$SRC")"
 
+echo "::group::stand-in libraries (Android keeps rt, util and pthread inside libc)"
+# QEMU's setup looks for libraries named rt, util and pthread. Android has no files
+# with those names (their functions live in libc), so we give it tiny empty ones.
+STUBDIR="$WORK/stubs"
+mkdir -p "$STUBDIR"
+printf 'int qemu_android_stub_unused;\n' > "$STUBDIR/stub.c"
+"$CC" -c -fPIC -O2 -o "$STUBDIR/stub.o" "$STUBDIR/stub.c"
+for lib in rt util pthread; do
+  rm -f "$PREFIX/lib/lib$lib.a"
+  "$AR" rcs "$PREFIX/lib/lib$lib.a" "$STUBDIR/stub.o"
+done
+ls -l "$PREFIX/lib"/lib{rt,util,pthread}.a
+echo "::endgroup::"
+
 echo "::group::configure QEMU $QEMU_VERSION"
 cd "$BUILD"
 if ! "$QSRC/configure" \
@@ -44,8 +58,11 @@ if ! "$QSRC/configure" \
     --disable-linux-aio --disable-linux-io-uring \
     --extra-cflags="-O2 -fPIC" \
     --extra-ldflags="-Wl,-z,max-page-size=16384"; then
-  echo "::error::QEMU configure failed. Last lines of config.log:"
-  tail -n 80 "$BUILD/config.log" 2>/dev/null || true
+  echo "::error::QEMU configure failed."
+  echo "---- lines that say ERROR in config.log:"
+  grep -n "ERROR" "$BUILD/config.log" 2>/dev/null | tail -n 30 || true
+  echo "---- end of meson-log.txt:"
+  tail -n 40 "$BUILD/meson-logs/meson-log.txt" 2>/dev/null || true
   exit 1
 fi
 echo "::endgroup::"
