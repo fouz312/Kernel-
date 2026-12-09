@@ -1,0 +1,134 @@
+name: Build Android app
+
+# Stage 5: build the Android app (APK). It carries the two QEMU programs from the
+# os-build Release. The kernel and the disk image are NOT inside the app; the app
+# downloads them from the same Release the first time you open it.
+# A test app is the default. Tick "release" for a signed release app
+# (needs the signing key, see README).
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Make a SIGNED release app (needs the signing key). Leave unticked for a test app."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load settings from config/os.env
+        run: |
+          grep -E '^[A-Z0-9_]+=' config/os.env >> "$GITHUB_ENV"
+          grep -E '^(OS_NAME|KERNEL_REPO|OS_BUILD_TAG)=' config/os.env
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Get the Android SDK parts
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKM="$(command -v sdkmanager || echo "$SDK/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKM" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKM" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - name: Download the QEMU files from the os-build Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/qemu-files
+          if ! gh release download "$OS_BUILD_TAG" --repo "$GITHUB_REPOSITORY" \
+               --dir work/qemu-files --clobber \
+               --pattern libqemu-system-aarch64.so --pattern libqemu-img.so \
+               --pattern qemu-licenses.tar.gz --pattern qemu-SHA256SUMS; then
+            echo "::error::Could not download the QEMU files. Run 'Build QEMU for Android' first with deps_only UNticked and publish_release TICKED."
+            exit 1
+          fi
+          for f in libqemu-system-aarch64.so libqemu-img.so qemu-licenses.tar.gz qemu-SHA256SUMS; do
+            test -f "work/qemu-files/$f" || { echo "::error::$f is missing from the $OS_BUILD_TAG Release."; exit 1; }
+          done
+          ( cd work/qemu-files && grep -E ' (libqemu-system-aarch64.so|libqemu-img.so|qemu-licenses.tar.gz)$' qemu-SHA256SUMS | sha256sum -c - )
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp work/qemu-files/libqemu-system-aarch64.so work/qemu-files/libqemu-img.so android/app/src/main/jniLibs/arm64-v8a/
+          ls -l android/app/src/main/jniLibs/arm64-v8a
+
+      - name: Put the license texts and icons into the app
+        run: |
+          A=android/app/src/main/assets/licenses
+          mkdir -p "$A/texts" "$A/qemu"
+          cp LICENSE "$A/texts/PROJECT-LICENSE.txt"
+          cp NOTICE "$A/texts/NOTICE.txt"
+          cp /usr/share/common-licenses/GPL-2 "$A/texts/GPL-2.txt"
+          cp /usr/share/common-licenses/GPL-3 "$A/texts/GPL-3.txt"
+          cp /usr/share/common-licenses/LGPL-2.1 "$A/texts/LGPL-2.1.txt"
+          cp /usr/share/common-licenses/Apache-2.0 "$A/texts/Apache-2.0.txt"
+          tar -xzf work/qemu-files/qemu-licenses.tar.gz -C "$A/qemu" --strip-components=1
+          ls "$A/qemu"
+          for spec in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+            set -- $spec
+            python3 rootfs/make-icon.py "android/app/src/main/res/mipmap-$1/ic_launcher.png" "$2"
+          done
+
+      - name: Get the signing key ready (release only)
+        if: ${{ inputs.release }}
+        env:
+          PASS: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          if [ -z "$PASS" ]; then
+            echo "::error::The secret SIGNING_PASSPHRASE is not set. See the README, 'Signed release app'."
+            exit 1
+          fi
+          if [ ! -f signing/app-signing.p12 ]; then
+            echo "::error::There is no signing/app-signing.p12 yet. Run the workflow 'Create signing key' once."
+            exit 1
+          fi
+          echo "SIGNING_KEYSTORE_PATH=$PWD/signing/app-signing.p12" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_ALIAS=app" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.1.0"
+
+      - name: Build the app
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          if [ "${{ inputs.release }}" = "true" ]; then TASK=":app:assembleRelease"; else TASK=":app:assembleDebug"; fi
+          gradle -p android "$TASK" --stacktrace
+
+      - name: Check the result
+        run: |
+          APK="$(ls android/app/build/outputs/apk/*/*.apk | head -n 1)"
+          echo "APK=$APK"
+          ls -lh "$APK"
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/(libqemu-system-aarch64|libqemu-img)\.so'
+          if [ "${{ inputs.release }}" = "true" ]; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
+          fi
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: amberlight-app
+          path: android/app/build/outputs/apk/**/*.apk
+          retention-days: 30
+          if-no-files-found: error
