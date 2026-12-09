@@ -1,6 +1,6 @@
 # Amberlight
 
-A custom aarch64 Linux OS, built from your kernel source, meant to run inside an
+A custom aarch64 Linux OS, built from your kernel source, that runs inside an
 Android app (QEMU) with the Bazaar app store built in. Rename it in
 `config/os.env`.
 
@@ -9,32 +9,45 @@ Android app (QEMU) with the Bazaar app store built in. Rename it in
 2. Root filesystem workflow: Fedora 45 aarch64, systemd, Weston, Flatpak + Flathub (done, boots)
 3. Bazaar app store built into the OS, curated store page (done; screenshots still to be checked)
    - 3b (later): OS branding, boot logo and desktop wallpaper
-4. **QEMU built with the Android NDK** (this stage)
-5. Android app (Kotlin + Compose), APK workflow, signed release APK
+4. QEMU built with the Android NDK (done, publishes libqemu-*.so)
+5. **Android app (Kotlin + Compose), app workflow, signed release app** (this stage)
 6. Licenses screen, final NOTICE, full guide
 
 ## Status
 | Part | Status |
 |---|---|
-| Kernel build and publish to the os-build Release | tested (green runs) |
-| Fedora 45 rootfs, Weston desktop, Flatpak, Bazaar libraries, boot in QEMU | tested (green runs #8 and #9) |
+| Kernel, Fedora rootfs, Weston, Bazaar libraries, boot in QEMU | tested (green runs) |
+| QEMU for Android (both programs built and checked by the workflow) | tested (green run) |
 | Bazaar window really opening (screenshot check) | not verified yet |
-| QEMU download, checksum and library-list scripts | implemented and tested here with stand-ins |
-| Android compiler setup (`qemu/ndk-env.sh`) | implemented and tested here with a stand-in NDK |
-| Program checks (aarch64, Android loader, only Android libraries, 16 KB alignment) | implemented and tested here with stand-in readelf output |
-| Building zlib, libffi, pcre2, glib, pixman, libslirp with the NDK | implemented but untested |
-| Building QEMU with the NDK | implemented but untested |
-| Running QEMU on a real Android device | not done (needs the Stage 5 app) |
+| Network fix for the OS inside the app (`rootfs/configure-network.sh`) | implemented and tested here with a fake folder; needs a rootfs rebuild |
+| Android project, Kotlin source, workflow files | written, but never compiled |
+| Download + checksum + unpack + virtual disk (Installer) | implemented but untested |
+| Starting and stopping QEMU from the app | implemented but untested |
+| Screen, touch, mouse and keyboard (own VNC viewer) | implemented but untested |
+| Settings, open source licenses screen | implemented but untested |
+| Signed release app (`Create signing key` + `Build Android app`) | implemented but untested |
+| QEMU actually running on a real phone/tablet | not verified yet |
 
-## Stage 4: build QEMU
-New files: `qemu/lib.sh`, `qemu/deps.lock`, `qemu/ndk-env.sh`,
-`qemu/fetch-sources.sh`, `qemu/build-deps.sh`, `qemu/build-qemu.sh`,
-`qemu/verify-binaries.sh`, `qemu/collect-licenses.sh`,
-`.github/workflows/build-qemu.yml`.
-Replace: `config/os.env`, `NOTICE`, `README.md`.
+## Honest expectations
+- No KVM for normal apps, so every instruction is emulated: expect a slow system,
+  minutes to boot, a slow Bazaar. About 6 GB of free space is needed.
+- The app downloads the OS from this repository's `os-build` release. That only works
+  without a login if the repository is public.
+- Android may stop background programs on some phones. The app runs QEMU from a
+  foreground service (a notification) to reduce that.
 
-1. **Actions > Build QEMU for Android > Run workflow**. First run: leave
-   **deps_only** ticked (builds only the libraries).
-2. If it is green, run it again with **deps_only unticked**.
-3. If a step turns red, copy the red lines and send them to me. Every run also
-   saves its logs as a download called `qemu-android`.
+## Signed release app (optional, do once)
+1. Settings > Secrets and variables > Actions > New repository secret:
+   name `SIGNING_PASSPHRASE`, value a long random phrase (16+ characters). Keep a copy.
+2. Actions > **Create signing key** > Run workflow. It saves
+   `signing/app-signing.p12` in the repository (protected by the passphrase).
+3. Actions > **Build Android app** > Run workflow with **release** ticked.
+Note: if the repository is public, the key file is public too, protected only by
+your passphrase. Use a strong one, or keep the repository private.
+
+## Build the app
+1. Make sure **Build QEMU for Android** has been run with deps_only unticked and
+   publish_release ticked, and **Build rootfs** and **Build kernel** have published.
+2. Actions > **Build Android app** > Run workflow (leave release unticked first).
+3. Download the `amberlight-app` file from the run page, unzip it, install the
+   `.apk` (allow "install unknown apps" for your file manager or browser). 
