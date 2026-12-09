@@ -1,7 +1,7 @@
 Amberlight - NOTICE
 =====================
 
-This project's own glue code (workflows, scripts, the future Android app) is
+This project's own glue code (workflows, scripts, the Android app) is
 licensed GPL-3.0-or-later; see LICENSE. Third-party components keep their own
 licenses. Source code for everything that is built is available as described
 below.
@@ -67,11 +67,22 @@ by .github/workflows/build-qemu.yml)
             used) and qemu-build-info.txt (versions, links and checksums) as
             Release assets, next to the compiled files.
 
+Android app (Stage 5; android/ folder, built by .github/workflows/build-apk.yml)
+  The app is this project's own code (GPL-3.0-or-later). It carries the two QEMU
+  programs listed above and these libraries:
+    zstd-jni                                  BSD-2-Clause (expected)
+    AndroidX, Jetpack Compose, Material 3     Apache-2.0 (expected)
+    Kotlin standard library, kotlinx.coroutines   Apache-2.0 (expected)
+  Checked : NOT yet confirmed from the libraries' own files. The app's
+            "Open source licenses" screen shows the license texts that are packed
+            into it (GPL, LGPL, Apache and the QEMU bundle).
+  Signing : release apps are signed with a key you create yourself
+            (workflow "Create signing key").
+
 NOT YET CHECKED (added in later stages; each will be verified from its own
 license text before it is listed as confirmed):
   Flathub remote definition, GTK4 / libadwaita / WebKitGTK and the other
-  libraries Bazaar needs, Kotlin / Jetpack Compose / AndroidX libraries,
-  any VNC client code.
+  libraries Bazaar needs.
 
 Trademarks: Linux is a trademark of Linus Torvalds. Bazaar, Flatpak, Flathub,
 GNOME and Fedora names belong to their respective owners; this project is not
