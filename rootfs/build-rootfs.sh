@@ -83,6 +83,7 @@ echo "::endgroup::"
 
 echo "::group::6/7 configure (branding, user, desktop session, services)"
 bash "$HERE/configure-rootfs.sh" "$ROOT"
+bash "$HERE/configure-network.sh" "$ROOT"
 echo "::endgroup::"
 
 echo "::group::7/7 package list with licenses, cleanup"
@@ -104,4 +105,4 @@ if mount | grep -q " $ROOT/"; then
   exit 1
 fi
 du -sh "$ROOT"
-echo "Root filesystem folder is ready." 
+echo "Root filesystem folder is ready."
