@@ -1,0 +1,61 @@
+name: Create signing key
+
+# Run this ONCE. It makes the key that signs your release app and saves it
+# (protected by your passphrase) in the repository as signing/app-signing.p12.
+# Before running: add a repository secret named SIGNING_PASSPHRASE
+# (Settings > Secrets and variables > Actions > New repository secret).
+# Use a long random passphrase (at least 16 characters) and keep a copy of it:
+# without it, nobody can sign updates of your app.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  key:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check the passphrase and that no key exists yet
+        env:
+          PASS: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          if [ -z "$PASS" ]; then
+            echo "::error::Add a repository secret named SIGNING_PASSPHRASE first."
+            exit 1
+          fi
+          if [ "${#PASS}" -lt 16 ]; then
+            echo "::error::The passphrase must be at least 16 characters long."
+            exit 1
+          fi
+          if [ -f signing/app-signing.p12 ]; then
+            echo "::error::A signing key already exists. Replacing it would stop updates of an installed app."
+            exit 1
+          fi
+
+      - name: Make the key
+        env:
+          PASS: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          mkdir -p signing
+          keytool -genkeypair -keystore signing/app-signing.p12 -storetype PKCS12 \
+            -storepass "$PASS" -keypass "$PASS" -alias app \
+            -keyalg RSA -keysize 4096 -validity 10000 \
+            -dname "CN=Amberlight app, O=Amberlight, C=US"
+          keytool -list -keystore signing/app-signing.p12 -storepass "$PASS" | head -n 8
+
+      - name: Save it in the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add signing/app-signing.p12
+          git commit -m "Add the app signing key (protected by the SIGNING_PASSPHRASE secret)"
+          git push
