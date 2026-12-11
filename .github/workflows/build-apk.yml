@@ -113,7 +113,18 @@ jobs:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSPHRASE }}
         run: |
           if [ "${{ inputs.release }}" = "true" ]; then TASK=":app:assembleRelease"; else TASK=":app:assembleDebug"; fi
-          gradle -p android "$TASK" --stacktrace
+          set +e
+          gradle -p android "$TASK" --console=plain 2>&1 | tee gradle.log
+          status="${PIPESTATUS[0]}"
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::error::The app build failed. The important messages:"
+            echo "---- compiler errors (lines starting with e:)"
+            grep -n -E "^e: " gradle.log | head -n 60 || true
+            echo "---- what Gradle says went wrong"
+            grep -n -E -A8 "What went wrong" gradle.log | head -n 60 || true
+            exit 1
+          fi
 
       - name: Check the result
         run: |
