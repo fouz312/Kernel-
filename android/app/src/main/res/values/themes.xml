@@ -1,3 +1,3 @@
 <resources>
-    <string name="app_name">Amberlight</string>
+    <style name="Theme.App" parent="@android:style/Theme.Material.NoActionBar" />
 </resources>
